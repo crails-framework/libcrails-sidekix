@@ -5,6 +5,7 @@
 # include <crails/datatree.hpp>
 # include <crails/utils/random_string.hpp>
 # include <map>
+# include <functional>
 
 namespace Sidekix
 {
@@ -15,6 +16,7 @@ namespace Sidekix
       mutable std::map<std::string, std::vector<DataTree>> tasks;
     public:
       std::time_t current_timestamp = 0;
+      using ::Sidekix::SideTaskDatabase::schedule;
 
       std::vector<std::string> pending_tasks() const override
       {
@@ -32,15 +34,14 @@ namespace Sidekix
 
       bool take(const std::string& id, DataTree& task_data) const override
       {
-        using namespace std;
-        for (auto it = tasks.begin() ; it != tasks.end() ; ++it)
+        for (auto& [name, list] : tasks)
         {
-          for (auto task_data = it->second.begin() ; task_data != it->second.end() ; ++task_data)
+          for (auto it = list.begin() ; it != list.end() ; ++it)
           {
-            string task_uid = (*task_data)[Sidekix::task_uid_param];
-            if (task_uid == id)
+            if ((*it)[Sidekix::task_uid_param].template defaults_to<std::string>("") == id)
             {
-              task_data->as_data().merge(*task_data);
+              task_data = *it;
+              list.erase(it);
               return true;
             }
           }
@@ -60,19 +61,12 @@ namespace Sidekix
       {
         using namespace std;
         string   uid      = Crails::generate_random_string("abcdefghijklmnopqrstwxyz0123456789", 10);
-        auto task_store = tasks.find(name);
+        DataTree task;
 
-        if (task_store == tasks.end())
-        {
-          vector<DataTree> array;
-          array.reserve(4096);
-          task_store = tasks.emplace(name, array).first;
-        }
-        vector<DataTree> task_list = task_store->second;
-        task_list.push_back(DataTree());
-        (*task_list.rbegin()).as_data().merge(params);
-        (*task_list.rbegin())[Sidekix::task_uid_param] = uid;
-        (*task_list.rbegin())[Sidekix::task_type_param] = name;
+        task.as_data().merge(params);
+        task[Sidekix::task_uid_param] = uid;
+        task[Sidekix::task_type_param] = name;
+        tasks[name].push_back(task);
         return uid;
       }
 
