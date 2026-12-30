@@ -44,6 +44,7 @@ namespace Sidekix
       work_guard.emplace(boost::asio::make_work_guard(ioc));
       asio_thread = std::make_unique<std::thread>([this]() { ioc.run(); });
 
+      auto_restart = true;
       watcher.reset(new std::thread(std::bind(&Sidekix::Process::watch, this, log_file, error_log_file)));
     }
 
@@ -88,15 +89,18 @@ namespace Sidekix
         }
 
         // Directly pass executable path and argument vector to avoid shell parsing errors
-        process = std::make_unique<boost::process::v2::process>(
-            ioc, 
-            sidekix_bin(), 
-            args
-        );
+        {
+          std::lock_guard<std::mutex> lock(mutex);
 
-        mutex.lock();
-        pid = process->id();
-        mutex.unlock();
+          if (!auto_restart)
+            return ;
+          process = std::make_unique<boost::process::v2::process>(
+              ioc,
+              sidekix_bin(),
+              args
+          );
+          pid = process->id();
+        }
 
         process->wait();
 
@@ -113,6 +117,9 @@ namespace Sidekix
         Crails::logger << Crails::Logger::Error << "Sidekix watcher unknown exception" << Crails::Logger::endl;
       }
 
+      // Don't spin if the worker cannot start at all
+      if (auto_restart)
+        std::this_thread::sleep_for(std::chrono::seconds(1));
       if (auto_restart)
         watch(log_file, error_log_file);
     }

@@ -47,12 +47,19 @@ namespace Sidekix
 
     bool pop(DataTree& task_data) const override
     {
-      auto result = task_list.pop_front();
+      // Scores are the dates at which tasks are due
+      const sw::redis::BoundedInterval<double> due(
+        0, std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()), sw::redis::BoundType::CLOSED);
+      std::vector<std::string> results;
 
-      if (result)
+      connection->zrangebyscore(storage_key, due, sw::redis::LimitOptions{0, 16}, std::back_inserter(results));
+      for (const std::string& entry : results)
       {
-        task_data.from_json(result->first);
-        return true;
+        if (connection->zrem(storage_key, entry)) // unless another worker took it
+        {
+          task_data.from_json(entry);
+          return true;
+        }
       }
       return false;
     }
